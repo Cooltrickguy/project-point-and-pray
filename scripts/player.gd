@@ -27,10 +27,16 @@ var fire_cooldown := 0.0
 
 # Screen regions owned by on-screen buttons; look/move ignores touches there.
 var ui_blocked_rects: Array[Rect2] = []
-var _move_touch := -1
+# Touch fingers are tracked by POSITION, not by event index: on web builds the
+# index/relative of drag events is unreliable once two fingers are down (QA bug
+# W01-001: moving + looking at the same time made the camera jump).
+var _move_active := false
 var _move_origin := Vector2.ZERO
+var _move_last := Vector2.ZERO
 var _move_vector := Vector2.ZERO
-var _look_touch := -1
+var _look_active := false
+var _look_last := Vector2.ZERO
+const FINGER_MATCH_RADIUS := 220.0
 
 
 func _ready() -> void:
@@ -105,24 +111,43 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 			if r.has_point(e.position):
 				return
 		var half := get_viewport().get_visible_rect().size.x * 0.5
-		if e.position.x < half and _move_touch == -1:
-			_move_touch = e.index
+		if e.position.x < half and not _move_active:
+			_move_active = true
 			_move_origin = e.position
-		elif e.position.x >= half and _look_touch == -1:
-			_look_touch = e.index
+			_move_last = e.position
+		elif e.position.x >= half and not _look_active:
+			_look_active = true
+			_look_last = e.position
 	else:
-		if e.index == _move_touch:
-			_move_touch = -1
-			_move_vector = Vector2.ZERO
-		elif e.index == _look_touch:
-			_look_touch = -1
+		match _closest_finger(e.position):
+			"move":
+				_move_active = false
+				_move_vector = Vector2.ZERO
+			"look":
+				_look_active = false
 
 
 func _on_drag(e: InputEventScreenDrag) -> void:
-	if e.index == _move_touch:
-		_move_vector = ((e.position - _move_origin) / MOVE_STICK_RADIUS).limit_length(1.0)
-	elif e.index == _look_touch:
-		_look(e.relative * TOUCH_SENS)
+	match _closest_finger(e.position):
+		"move":
+			_move_last = e.position
+			_move_vector = ((e.position - _move_origin) / MOVE_STICK_RADIUS).limit_length(1.0)
+		"look":
+			var delta := e.position - _look_last
+			_look_last = e.position
+			_look(delta.limit_length(120.0) * TOUCH_SENS)
+
+
+## Which tracked finger ("move", "look" or "") an event position belongs to.
+func _closest_finger(pos: Vector2) -> String:
+	var best := ""
+	var best_d := FINGER_MATCH_RADIUS
+	if _move_active and pos.distance_to(_move_last) < best_d:
+		best = "move"
+		best_d = pos.distance_to(_move_last)
+	if _look_active and pos.distance_to(_look_last) < best_d:
+		best = "look"
+	return best
 
 
 func _try_fire() -> void:
