@@ -1,31 +1,38 @@
 extends Node3D
-## Grey-box arena for the setup build: an abstract church nave built in code,
-## waves of cultists, glowing loot, and a HUD. Week 1 replaces the arena with
-## the first hand-made level ("The Narthex").
+## Game controller: builds the current level, owns loot drops, the HUD,
+## touch buttons, death and level-to-level flow.
 
-const Enemy := preload("res://scripts/enemy.gd")
+const Level := preload("res://scripts/level_narthex.gd")
 const Pickup := preload("res://scripts/pickup.gd")
 const PlayerScript := preload("res://scripts/player.gd")
 
 const CIGARETTE_EVERY_N_HEADSHOTS := 3
 
 var player: CharacterBody3D
-var alive_enemies := 0
+var level: Node3D
+var amen_label: Label
 var hud_label: Label
 var banner: Label
 
 
 func _ready() -> void:
-	GameState.reset()
+	if not GameState.continuing:
+		GameState.reset()
+	GameState.continuing = false
 	GameState.changed.connect(_update_hud)
 	GameState.player_died.connect(_on_player_died)
 	_build_environment()
-	_build_nave()
 	player = PlayerScript.new()
-	player.position = Vector3(0.0, 0.5, 14.0)
+	player.position = Vector3(0.0, 0.5, 1.0)
 	add_child(player)
+	level = Level.new()
+	add_child(level)
+	level.build(player)
+	level.room_cleansed.connect(func(_i: int) -> void: _show_banner("CLEANSED"))
+	level.level_exited.connect(_on_level_exited)
+	player.amen_round.connect(func(_a: Vector3, _b: Vector3) -> void: _show_banner("AMEN"))
 	_build_hud()
-	_spawn_wave()
+	_show_banner("THE NARTHEX" if GameState.level == 1 else "THE NARTHEX  -  DEPTH %d" % GameState.level)
 
 
 func _build_environment() -> void:
@@ -50,46 +57,8 @@ func _build_environment() -> void:
 	add_child(light)
 
 
-func _build_nave() -> void:
-	var stone := _mat(Color("1E1B1F"))
-	var blood := _mat(Color("5C0A12"))
-	var bone := _mat(Color("E8E1D3"))
-	_box(Vector3(40.0, 1.0, 40.0), Vector3(0.0, -0.5, 0.0), stone)      # floor
-	_box(Vector3(40.0, 10.0, 1.0), Vector3(0.0, 5.0, -20.0), stone)     # walls
-	_box(Vector3(40.0, 10.0, 1.0), Vector3(0.0, 5.0, 20.0), stone)
-	_box(Vector3(1.0, 10.0, 40.0), Vector3(-20.0, 5.0, 0.0), stone)
-	_box(Vector3(1.0, 10.0, 40.0), Vector3(20.0, 5.0, 0.0), stone)
-	for z in [-10.0, -2.0, 6.0]:                                         # leaning pillars
-		for x in [-7.0, 7.0]:
-			var p := _box(Vector3(1.2, 9.0, 1.2), Vector3(x, 4.5, z), stone)
-			p.rotation_degrees.z = 6.0 * signf(x)
-	_box(Vector3(6.0, 1.2, 2.0), Vector3(0.0, 0.6, -16.0), blood)        # altar
-	_box(Vector3(0.4, 6.0, 0.4), Vector3(0.0, 4.2, -17.0), bone)         # broken cross
-	var arm := _box(Vector3(3.0, 0.4, 0.4), Vector3(0.3, 5.6, -17.0), bone)
-	arm.rotation_degrees.z = -18.0
-	var altar_light := OmniLight3D.new()
-	altar_light.light_color = Color("B3121E")
-	altar_light.light_energy = 3.0
-	altar_light.omni_range = 12.0
-	altar_light.position = Vector3(0.0, 3.0, -15.0)
-	add_child(altar_light)
-
-
-func _spawn_wave() -> void:
-	var count := 4 + GameState.level
-	alive_enemies = count
-	for i in count:
-		var e := Enemy.new()
-		e.max_hp = 50 + (GameState.level - 1) * 15
-		e.speed = 3.0 + (GameState.level - 1) * 0.3
-		e.target = player
-		e.position = Vector3(randf_range(-16.0, 16.0), 0.2, randf_range(-17.0, -4.0))
-		e.died.connect(_on_enemy_died)
-		add_child(e)
-	_show_banner("LEVEL %d" % GameState.level)
-
-
-func _on_enemy_died(at: Vector3, headshot: bool) -> void:
+## Called by the level whenever a cultist dies.
+func on_enemy_died(at: Vector3, headshot: bool) -> void:
 	_drop(Pickup.Kind.COIN, at)
 	if randf() < 0.3:
 		_drop(Pickup.Kind.HEALTH, at + Vector3(0.6, 0.0, 0.0))
@@ -99,11 +68,14 @@ func _on_enemy_died(at: Vector3, headshot: bool) -> void:
 		GameState.headshot_kills += 1
 		if GameState.headshot_kills % CIGARETTE_EVERY_N_HEADSHOTS == 0:
 			_drop(Pickup.Kind.CIGARETTE, at + Vector3(0.0, 0.0, 0.6))
-	alive_enemies -= 1
-	if alive_enemies <= 0:
-		GameState.level += 1
-		_show_banner("CLEANSED")
-		get_tree().create_timer(2.5).timeout.connect(_spawn_wave)
+
+
+func _on_level_exited() -> void:
+	# Keep coins and health, go one level deeper (harder cultists).
+	GameState.level += 1
+	GameState.continuing = true
+	_show_banner("DEEPER")
+	get_tree().create_timer(1.2).timeout.connect(get_tree().reload_current_scene)
 
 
 func _drop(kind: int, at: Vector3) -> void:
@@ -173,6 +145,8 @@ func _update_hud() -> void:
 		return
 	var ammo_text := "RELOADING" if GameState.reloading else "%d / %d" % [GameState.ammo, GameState.mag_size]
 	var text := "HP %d   COINS %d   AMMO %s   LV %d" % [GameState.health, GameState.coins, ammo_text, GameState.level]
+	if GameState.amen_ready:
+		text += "   AMEN READY"
 	if GameState.focus_time_left > 0.0:
 		text += "\nLAST SMOKE %ds" % ceili(GameState.focus_time_left)
 	hud_label.text = text
@@ -184,28 +158,3 @@ func _show_banner(text: String) -> void:
 	var tw := create_tween()
 	tw.tween_interval(1.2)
 	tw.tween_property(banner, "modulate:a", 0.0, 0.6)
-
-
-func _box(size: Vector3, pos: Vector3, mat: Material) -> StaticBody3D:
-	var body := StaticBody3D.new()
-	var col := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = size
-	col.shape = shape
-	body.add_child(col)
-	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mesh.material = mat
-	mi.mesh = mesh
-	body.add_child(mi)
-	body.position = pos
-	add_child(body)
-	return body
-
-
-func _mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.9
-	return m

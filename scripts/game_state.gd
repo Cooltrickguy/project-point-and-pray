@@ -18,6 +18,8 @@ var mag_size: int = 0
 var reloading: bool = false
 var focus_time_left: float = 0.0  # > 0 while the cigarette aim buff is active
 var headshot_kills: int = 0
+var continuing: bool = false  # true while moving to the next level (keep the run)
+var amen_ready: bool = false  # next Sermon shot is an Amen Round
 
 
 func _ready() -> void:
@@ -65,6 +67,11 @@ func start_focus() -> void:
 	changed.emit()
 
 
+func set_amen_ready(ready: bool) -> void:
+	amen_ready = ready
+	changed.emit()
+
+
 func set_ammo(current: int, size: int, is_reloading: bool) -> void:
 	ammo = current
 	mag_size = size
@@ -80,6 +87,7 @@ func _register_inputs() -> void:
 	_add_key("move_right", KEY_D)
 	_add_key("jump", KEY_SPACE)
 	_add_key("reload", KEY_R)
+	_add_key("dash", KEY_SHIFT)
 	_add_mouse("fire", MOUSE_BUTTON_LEFT)
 
 

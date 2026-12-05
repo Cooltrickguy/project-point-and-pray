@@ -1,9 +1,9 @@
 extends CharacterBody3D
 ## The Pastor: first-person controller with visible arms and a starter pistol.
 ##
-## Desktop: WASD + mouse, click to fire, R to reload, Space to jump.
-## Touch:   left thumb drags to move, right thumb drags to look,
-##          on-screen FIRE / RELOAD buttons (see main.gd).
+## Desktop: WASD + mouse, click to fire, R to reload, Space to jump, Shift to dash.
+## Touch:   left thumb drags to move (double-tap left side to dash),
+##          right thumb drags to look, on-screen FIRE / RELOAD buttons (see main.gd).
 
 const SPEED := 7.0
 const JUMP_VELOCITY := 5.0
@@ -17,6 +17,19 @@ const FIRE_RATE := 0.25       # seconds between shots
 const RELOAD_TIME := 1.1
 const DAMAGE := 25
 const BASE_SPREAD := 0.02     # radians-ish; cigarette focus cuts this to 25%
+# Amen Round: every Nth shot that hits a cultist ricochets into the nearest other one.
+const AMEN_EVERY := 6
+const AMEN_RANGE := 18.0
+const AMEN_DAMAGE := 50
+
+# Dash: short burst in the move direction (or forward if standing still).
+const DASH_SPEED := 22.0
+const DASH_TIME := 0.18
+const DASH_COOLDOWN := 0.9
+const DOUBLE_TAP_WINDOW := 0.3
+
+signal amen_round(from: Vector3, to: Vector3)
+signal dashed
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var camera: Camera3D
@@ -24,6 +37,11 @@ var arms: Node3D
 var ammo := MAG_SIZE
 var reloading := false
 var fire_cooldown := 0.0
+var shots_fired := 0
+var _dash_time_left := 0.0
+var _dash_cooldown := 0.0
+var _dash_dir := Vector3.ZERO
+var _last_left_tap := -10.0
 
 # Screen regions owned by on-screen buttons; look/move ignores touches there.
 var ui_blocked_rects: Array[Rect2] = []
@@ -88,8 +106,16 @@ func _physics_process(delta: float) -> void:
 	var dir := transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
 	if dir.length() > 1.0:
 		dir = dir.normalized()
-	velocity.x = dir.x * SPEED
-	velocity.z = dir.z * SPEED
+	_dash_cooldown -= delta
+	if Input.is_action_just_pressed("dash"):
+		dash()
+	if _dash_time_left > 0.0:
+		_dash_time_left -= delta
+		velocity.x = _dash_dir.x * DASH_SPEED
+		velocity.z = _dash_dir.z * DASH_SPEED
+	else:
+		velocity.x = dir.x * SPEED
+		velocity.z = dir.z * SPEED
 	move_and_slide()
 
 	fire_cooldown -= delta
@@ -97,6 +123,24 @@ func _physics_process(delta: float) -> void:
 		_try_fire()
 	if Input.is_action_just_pressed("reload"):
 		_reload()
+
+
+## Burst in the current move direction (forward if not moving).
+func dash() -> void:
+	if _dash_cooldown > 0.0:
+		return
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if _move_vector != Vector2.ZERO:
+		input_dir = _move_vector
+	if input_dir.length() < 0.2:
+		input_dir = Vector2(0.0, -1.0)
+	_dash_dir = (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
+	_dash_time_left = DASH_TIME
+	_dash_cooldown = DASH_COOLDOWN
+	var tw := create_tween()
+	tw.tween_property(camera, "fov", 92.0, DASH_TIME * 0.5)
+	tw.tween_property(camera, "fov", 80.0, 0.25)
+	dashed.emit()
 
 
 func _look(rel: Vector2) -> void:
@@ -112,6 +156,10 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 				return
 		var half := get_viewport().get_visible_rect().size.x * 0.5
 		if e.position.x < half and not _move_active:
+			var now := Time.get_ticks_msec() / 1000.0
+			if now - _last_left_tap < DOUBLE_TAP_WINDOW:
+				dash()
+			_last_left_tap = now
 			_move_active = true
 			_move_origin = e.position
 			_move_last = e.position
@@ -170,8 +218,56 @@ func _try_fire() -> void:
 	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * 100.0)
 	query.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	shots_fired += 1
+	var is_amen := shots_fired % AMEN_EVERY == 0
+	var end_point: Vector3 = hit.position if hit else origin + dir * 100.0
+	_tracer(arms.global_position + arms.global_basis.z * -0.3, end_point, Color("E8E1D3"))
 	if hit and hit.collider.has_method("take_hit"):
-		hit.collider.take_hit(DAMAGE, hit.position)
+		var first: Node3D = hit.collider
+		first.take_hit(DAMAGE, hit.position)
+		if is_amen:
+			_amen_ricochet(first, hit.position)
+	GameState.set_amen_ready((shots_fired + 1) % AMEN_EVERY == 0)
+
+
+## Amen Round: bounce from the struck cultist into the nearest other visible one.
+func _amen_ricochet(first: Node3D, from: Vector3) -> void:
+	var best: Node3D = null
+	var best_d := AMEN_RANGE
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e == first or not is_instance_valid(e) or e.get("dead"):
+			continue
+		var target: Vector3 = e.global_position + Vector3(0.0, 1.2, 0.0)
+		var d := from.distance_to(target)
+		if d >= best_d:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(from, target)
+		q.exclude = [first.get_rid(), get_rid()]
+		var los := get_world_3d().direct_space_state.intersect_ray(q)
+		if los and los.collider == e:
+			best = e
+			best_d = d
+	if best:
+		var to := best.global_position + Vector3(0.0, 1.2, 0.0)
+		_tracer(from, to, Color("FFC233"), 0.18)
+		best.take_hit(AMEN_DAMAGE, to)
+		amen_round.emit(from, to)
+
+
+func _tracer(a: Vector3, b: Vector3, c: Color, life := 0.05) -> void:
+	var mesh := ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = c
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES, mat)
+	mesh.surface_add_vertex(a)
+	mesh.surface_add_vertex(b)
+	mesh.surface_end()
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.top_level = true
+	get_parent().add_child(mi)
+	get_tree().create_timer(life).timeout.connect(mi.queue_free)
 
 
 func _reload() -> void:
