@@ -70,6 +70,7 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.position.y = 1.6
 	camera.fov = 80.0
+	camera.near = 0.02
 	add_child(camera)
 	camera.current = true
 
@@ -123,6 +124,7 @@ func _physics_process(delta: float) -> void:
 		_try_fire()
 	if Input.is_action_just_pressed("reload"):
 		_reload()
+	_update_viewmodel(delta)
 
 
 ## Burst in the current move direction (forward if not moving).
@@ -145,6 +147,8 @@ func dash() -> void:
 
 
 func _look(rel: Vector2) -> void:
+	_sway += rel
+	_sway = _sway.limit_length(1.5)
 	rotate_y(-rel.x)
 	camera.rotate_x(-rel.y)
 	camera.rotation.x = clampf(camera.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
@@ -280,11 +284,35 @@ func _reload() -> void:
 	reloading = true
 	GameState.set_ammo(ammo, MAG_SIZE, true)
 	Sfx.play("sfx_pistol_reload", -1.0, 0.0)
-	# Placeholder reload: dip the arms out of view and back.
-	var tw := create_tween()
-	tw.tween_property(arms, "rotation_degrees:x", -55.0, RELOAD_TIME * 0.4)
-	tw.tween_interval(RELOAD_TIME * 0.2)
-	tw.tween_property(arms, "rotation_degrees:x", 0.0, RELOAD_TIME * 0.4)
+	# Keyframes line up with sfx_pistol_reload: release 0.12, mag out 0.18,
+	# mag in 0.58, slide back 0.80, slide home 0.96.
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	# Tilt the gun to show the mag well.
+	tw.tween_property(_gun, "rotation_degrees", Vector3(18.0, 0.0, 32.0), 0.14)
+	tw.tween_property(_gun, "position", _GUN_REST + Vector3(-0.04, 0.03, 0.0), 0.14)
+	# Off hand lets go and drops away.
+	tw.tween_property(_off_hand, "position", _OFF_REST + Vector3(-0.06, -0.28, 0.08), 0.22).set_delay(0.06)
+	# Old mag falls out.
+	tw.tween_property(_mag, "position", _MAG_REST + Vector3(0.0, -0.35, 0.05), 0.2).set_delay(0.12).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func(): _mag.visible = false).set_delay(0.3)
+	# Off hand comes back with the new mag (mag rides in the hand).
+	tw.tween_callback(func():
+		_mag.position = _MAG_REST + Vector3(0.0, -0.3, 0.06)
+		_mag.visible = true).set_delay(0.34)
+	tw.tween_property(_off_hand, "position", _OFF_REST + Vector3(0.0, -0.13, 0.03), 0.22).set_delay(0.36)
+	tw.tween_property(_mag, "position", _MAG_REST, 0.22).set_delay(0.36)
+	# Mag seats: small jolt.
+	tw.tween_property(_gun, "position", _GUN_REST + Vector3(-0.04, 0.06, 0.0), 0.05).set_delay(0.58)
+	tw.tween_property(_gun, "position", _GUN_REST + Vector3(-0.03, 0.03, 0.0), 0.1).set_delay(0.63)
+	# Off hand grabs the slide and racks it.
+	tw.tween_property(_off_hand, "position", _OFF_REST + Vector3(0.06, 0.07, -0.02), 0.12).set_delay(0.66)
+	tw.tween_property(_slide, "position:z", _SLIDE_REST_Z + 0.06, 0.12).set_delay(0.80)
+	tw.tween_property(_off_hand, "position:z", _OFF_REST.z + 0.06, 0.12).set_delay(0.80)
+	tw.tween_property(_slide, "position:z", _SLIDE_REST_Z, 0.04).set_delay(0.95).set_trans(Tween.TRANS_LINEAR)
+	# Back to the ready pose.
+	tw.tween_property(_gun, "rotation_degrees", Vector3.ZERO, 0.14).set_delay(0.96)
+	tw.tween_property(_gun, "position", _GUN_REST, 0.14).set_delay(0.96)
+	tw.tween_property(_off_hand, "position", _OFF_REST, 0.14).set_delay(0.96)
 	await tw.finished
 	ammo = MAG_SIZE
 	reloading = false
@@ -292,35 +320,146 @@ func _reload() -> void:
 
 
 func _recoil() -> void:
-	var tw := create_tween()
-	tw.tween_property(arms, "position:z", -0.38, 0.04)
-	tw.tween_property(arms, "position:z", -0.45, 0.12)
+	# Slide blows back, gun kicks up, muzzle flashes.
+	_slide.position.z = _SLIDE_REST_Z + 0.045
+	_flash.visible = true
+	_flash.rotation.z = randf() * TAU
+	_flash_light.visible = true
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_slide, "position:z", _SLIDE_REST_Z, 0.07)
+	tw.tween_property(arms, "position:z", _ARMS_REST.z + 0.07, 0.04)
+	tw.tween_property(arms, "rotation_degrees:x", 7.0, 0.04)
+	tw.chain().tween_property(arms, "position:z", _ARMS_REST.z, 0.12)
+	tw.parallel().tween_property(arms, "rotation_degrees:x", 0.0, 0.14)
+	get_tree().create_timer(0.045).timeout.connect(func():
+		_flash.visible = false
+		_flash_light.visible = false)
 
 
-# Grey-box arms + pistol. The Artist replaces these with real models in week 1.
+# Bob with movement + sway against look, so the arms feel attached to a body.
+func _update_viewmodel(delta: float) -> void:
+	var flat := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and flat > 0.5:
+		_bob_t += delta * flat * 1.4
+	var bob := Vector3(sin(_bob_t) * 0.012, -abs(cos(_bob_t)) * 0.014, 0.0) * clampf(flat / SPEED, 0.0, 1.0)
+	_sway = _sway.lerp(Vector2.ZERO, clampf(delta * 8.0, 0.0, 1.0))
+	var target := _ARMS_REST + bob + Vector3(-_sway.x, _sway.y, 0.0) * 0.02
+	arms.position.x = lerpf(arms.position.x, target.x, clampf(delta * 14.0, 0.0, 1.0))
+	arms.position.y = lerpf(arms.position.y, target.y, clampf(delta * 14.0, 0.0, 1.0))
+
+
+# Viewmodel: the Pastor's black-sleeved arms with white cuffs and a blued
+# service pistol ("Sermon"). Built from primitives so it stays tiny on mobile;
+# separate slide / mag / off-hand nodes are what the reload animates.
+const _ARMS_REST := Vector3(0.17, -0.17, -0.38)
+const _GUN_REST := Vector3.ZERO
+const _OFF_REST := Vector3(-0.075, -0.075, 0.03)
+const _MAG_REST := Vector3(0.0, -0.075, 0.05)
+const _SLIDE_REST_Z := -0.06
+var _gun: Node3D
+var _slide: Node3D
+var _mag: Node3D
+var _off_hand: Node3D
+var _flash: MeshInstance3D
+var _flash_light: OmniLight3D
+var _bob_t := 0.0
+var _sway := Vector2.ZERO
+
+
 func _build_arms() -> Node3D:
 	var root := Node3D.new()
-	root.position = Vector3(0.22, -0.22, -0.45)
-	var sleeve := _mat(Color("1A1719"))
-	var skin := _mat(Color("8C6E5D"))
-	var steel := _mat(Color("2B2B30"))
-	_part(root, Vector3(0.09, 0.09, 0.35), Vector3(0.0, -0.05, 0.12), sleeve)   # forearm
-	_part(root, Vector3(0.08, 0.1, 0.08), Vector3(0.0, -0.02, -0.06), skin)    # hand
-	_part(root, Vector3(0.05, 0.08, 0.22), Vector3(0.0, 0.04, -0.12), steel)   # pistol
+	root.position = _ARMS_REST
+	var sleeve := _mat(Color("141114"), 0.9)
+	var cuff := _mat(Color("D9D2C4"), 0.8)
+	var skin := _mat(Color("9A7563"), 0.7)
+	var blood := _mat(Color("5C0A12"), 0.4)
+	var steel := _mat(Color("26262C"), 0.35, 0.8)
+	var steel_dark := _mat(Color("15151A"), 0.5, 0.6)
+	var grip := _mat(Color("3A1E16"), 0.8)
+
+	_gun = Node3D.new()
+	root.add_child(_gun)
+	# Gun hand + arm.
+	_part(_gun, Vector3(0.085, 0.085, 0.42), Vector3(0.03, -0.17, 0.25), sleeve, Vector3(28, 0, 0))
+	_part(_gun, Vector3(0.092, 0.092, 0.05), Vector3(0.02, -0.1, 0.08), cuff, Vector3(28, 0, 0))
+	_part(_gun, Vector3(0.075, 0.085, 0.09), Vector3(0.0, -0.07, 0.03), skin)          # palm on grip
+	_part(_gun, Vector3(0.02, 0.02, 0.05), Vector3(-0.028, -0.03, -0.01), skin)        # trigger finger
+	_part(_gun, Vector3(0.022, 0.03, 0.03), Vector3(0.03, -0.07, 0.0), blood)          # knuckle cut
+	# Pistol.
+	_part(_gun, Vector3(0.04, 0.03, 0.2), Vector3(0.0, -0.005, -0.06), steel_dark)     # frame
+	_part(_gun, Vector3(0.038, 0.1, 0.055), Vector3(0.0, -0.06, 0.04), grip, Vector3(-14, 0, 0))
+	_slide = Node3D.new()
+	_slide.position.z = _SLIDE_REST_Z
+	_gun.add_child(_slide)
+	_part(_slide, Vector3(0.042, 0.038, 0.22), Vector3(0.0, 0.028, 0.0), steel)
+	_part(_slide, Vector3(0.01, 0.012, 0.01), Vector3(0.0, 0.052, -0.1), cuff)          # front sight
+	_part(_slide, Vector3(0.03, 0.01, 0.01), Vector3(0.0, 0.052, 0.1), steel_dark)      # rear sight
+	_mag = Node3D.new()
+	_mag.position = _MAG_REST
+	_gun.add_child(_mag)
+	_part(_mag, Vector3(0.03, 0.07, 0.04), Vector3(0.0, -0.02, 0.0), steel_dark, Vector3(-14, 0, 0))
+	# Muzzle flash.
+	_flash = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.14, 0.14)
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.albedo_color = Color(1.0, 0.75, 0.35, 0.9)
+	fm.albedo_texture = _flash_texture()
+	fm.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	q.material = fm
+	_flash.mesh = q
+	_flash.position = Vector3(0.0, 0.025, -0.2)
+	_flash.visible = false
+	_gun.add_child(_flash)
+	_flash_light = OmniLight3D.new()
+	_flash_light.light_color = Color("FFB050")
+	_flash_light.light_energy = 3.0
+	_flash_light.omni_range = 6.0
+	_flash_light.position = Vector3(0.0, 0.03, -0.3)
+	_flash_light.visible = false
+	_gun.add_child(_flash_light)
+
+	# Off hand: supports the grip at rest, does the mag swap and slide rack.
+	_off_hand = Node3D.new()
+	_off_hand.position = _OFF_REST
+	root.add_child(_off_hand)
+	_part(_off_hand, Vector3(0.085, 0.085, 0.42), Vector3(-0.07, -0.12, 0.22), sleeve, Vector3(28, -22, 0))
+	_part(_off_hand, Vector3(0.092, 0.092, 0.05), Vector3(-0.025, -0.045, 0.06), cuff, Vector3(28, -22, 0))
+	_part(_off_hand, Vector3(0.08, 0.07, 0.09), Vector3(0.0, 0.0, 0.0), skin, Vector3(0, -18, -20))
 	return root
 
 
-func _part(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> void:
+func _flash_texture() -> Texture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 0.4, 0.1, 0))
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 64
+	t.height = 64
+	return t
+
+
+func _part(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, rot_deg := Vector3.ZERO) -> void:
 	var mi := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = size
 	box.material = mat
 	mi.mesh = box
 	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 
 
-func _mat(c: Color) -> StandardMaterial3D:
+func _mat(c: Color, rough := 0.8, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
+	m.roughness = rough
+	m.metallic = metal
 	return m
