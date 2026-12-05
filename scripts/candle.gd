@@ -55,6 +55,7 @@ func _physics_process(delta: float) -> void:
 
 func _on_body_entered(body: Node3D) -> void:
 	if body.is_in_group("player"):
+		Sfx.play("sfx_candle_hit", -2.0)
 		GameState.damage(DAMAGE)
 		queue_free()
 	elif body is StaticBody3D:

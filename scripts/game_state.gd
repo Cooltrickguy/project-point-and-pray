@@ -57,6 +57,7 @@ func damage(amount: int) -> void:
 	if health <= 0:
 		return
 	health = maxi(0, health - amount)
+	Sfx.play("sfx_player_hurt", -4.0)
 	changed.emit()
 	if health == 0:
 		player_died.emit()

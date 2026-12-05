@@ -36,11 +36,14 @@ var _mats := {}
 func build(p: Node3D) -> void:
 	player = p
 	_mats = {
-		"stone": _mat(Color("1E1B1F"), 0.95),
-		"floor": _mat(Color("161317"), 0.9),
+		"stone": _tex_mat("tex_wall_church_bricks", Color("5A4C52"), 0.95, 0.5),
+		"floor": _tex_mat("tex_floor_marble", Color("4A3F44"), 0.55, 0.4),
+		"pillar": _tex_mat("tex_pillar_blocks", Color("6A5A5E"), 0.9, 0.5),
+		"ceiling": _tex_mat("tex_wall_slates", Color("3A3036"), 0.95, 0.4),
+		"wood": _tex_mat("tex_wood_dark", Color("7A4A40"), 0.8, 0.6),
 		"blood": _mat(Color("5C0A12"), 0.6),
 		"bone": _mat(Color("E8E1D3"), 0.8),
-		"door": _mat(Color("2A0C10"), 0.7),
+		"door": _tex_mat("tex_wood_dark", Color("8A2A30"), 0.7, 0.6),
 	}
 	# Entry corridor
 	_corridor(3.0, 4.0, -12.0, false)
@@ -111,6 +114,7 @@ func _on_enemy_died(i: int, at: Vector3, headshot: bool) -> void:
 func _open_door(i: int) -> void:
 	if i < _doors.size():
 		var d := _doors[i]
+		Sfx.play_at("sfx_door_open", d.global_position + Vector3(0, 1.5, 0))
 		var tw := create_tween()
 		tw.tween_property(d, "position:y", d.position.y + WALL_H, 1.6).set_trans(Tween.TRANS_QUAD)
 	else:
@@ -165,7 +169,7 @@ func _room(hw: float, z0: float, z1: float, i: int) -> void:
 	var z := z0 - 5.0
 	while z > z1 + 4.0:
 		for side in [-1.0, 1.0]:
-			var p := _box(Vector3(1.2, WALL_H, 1.2), Vector3(side * (hw - 3.5), WALL_H * 0.5, z), _mats.stone)
+			var p := _box(Vector3(1.2, WALL_H, 1.2), Vector3(side * (hw - 3.5), WALL_H * 0.5, z), _mats.pillar)
 			p.rotation_degrees.z = 5.0 * side
 		z -= 7.0
 	var key := OmniLight3D.new()
@@ -182,7 +186,7 @@ func _corridor(hw: float, z0: float, z1: float, bloodlit: bool) -> void:
 	_box(Vector3(hw * 2.0, 1.0, length), Vector3(0.0, -0.5, cz), _mats.floor)
 	_box(Vector3(1.0, WALL_H, length), Vector3(-hw - 0.5, WALL_H * 0.5, cz), _mats.stone)
 	_box(Vector3(1.0, WALL_H, length), Vector3(hw + 0.5, WALL_H * 0.5, cz), _mats.stone)
-	_box(Vector3(hw * 2.0 + 2.0, 1.0, length), Vector3(0.0, WALL_H, cz), _mats.stone)  # low ceiling
+	_box(Vector3(hw * 2.0 + 2.0, 1.0, length), Vector3(0.0, WALL_H, cz), _mats.ceiling)  # low ceiling
 	if z0 > 0.0:
 		_box(Vector3(hw * 2.0, WALL_H, 1.0), Vector3(0.0, WALL_H * 0.5, z0 + 0.5), _mats.stone)
 	if not bloodlit:
@@ -223,7 +227,7 @@ func _dressing() -> void:
 	# Room 2: broken pews for cover.
 	for row in 3:
 		for side in [-1.0, 1.0]:
-			var pew := _box(Vector3(5.0, 1.0, 0.8), Vector3(side * 5.0, 0.5, -56.0 - row * 5.0), _mats.stone)
+			var pew := _box(Vector3(5.0, 1.0, 0.8), Vector3(side * 5.0, 0.5, -56.0 - row * 5.0), _mats.wood)
 			pew.rotation_degrees.y = randf_range(-12.0, 12.0)
 	# Room 3: blood altar and broken cross.
 	_box(Vector3(6.0, 1.2, 2.0), Vector3(0.0, 0.6, -106.0), _mats.blood)
@@ -272,4 +276,19 @@ func _mat(c: Color, rough: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.roughness = rough
+	return m
+
+
+## Textured material: Poly Haven CC0 albedo + normal, world-space triplanar UVs
+## so boxes of any size keep a consistent texel density.
+func _tex_mat(tex_name: String, tint: Color, rough: float, uv_scale: float) -> StandardMaterial3D:
+	var m := _mat(tint, rough)
+	var base := "res://assets/art/textures/%s" % tex_name
+	m.albedo_texture = load(base + ".jpg")
+	m.normal_enabled = true
+	m.normal_texture = load(base + "_normal.jpg")
+	m.normal_scale = 1.2
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * uv_scale
 	return m

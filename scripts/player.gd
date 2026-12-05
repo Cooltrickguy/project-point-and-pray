@@ -140,6 +140,7 @@ func dash() -> void:
 	var tw := create_tween()
 	tw.tween_property(camera, "fov", 92.0, DASH_TIME * 0.5)
 	tw.tween_property(camera, "fov", 80.0, 0.25)
+	Sfx.play("sfx_dash", -3.0)
 	dashed.emit()
 
 
@@ -202,9 +203,11 @@ func _try_fire() -> void:
 	if reloading or fire_cooldown > 0.0:
 		return
 	if ammo <= 0:
+		Sfx.play("sfx_pistol_dry")
 		_reload()
 		return
 	ammo -= 1
+	Sfx.play("sfx_pistol_fire", -2.0)
 	fire_cooldown = FIRE_RATE
 	GameState.set_ammo(ammo, MAG_SIZE, false)
 	_recoil()
@@ -251,6 +254,7 @@ func _amen_ricochet(first: Node3D, from: Vector3) -> void:
 		var to := best.global_position + Vector3(0.0, 1.2, 0.0)
 		_tracer(from, to, Color("FFC233"), 0.18)
 		best.take_hit(AMEN_DAMAGE, to)
+		Sfx.play("sfx_amen", -2.0, 0.0)
 		amen_round.emit(from, to)
 
 
@@ -275,6 +279,7 @@ func _reload() -> void:
 		return
 	reloading = true
 	GameState.set_ammo(ammo, MAG_SIZE, true)
+	Sfx.play("sfx_pistol_reload", -1.0, 0.0)
 	# Placeholder reload: dip the arms out of view and back.
 	var tw := create_tween()
 	tw.tween_property(arms, "rotation_degrees:x", -55.0, RELOAD_TIME * 0.4)

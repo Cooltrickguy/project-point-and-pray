@@ -145,6 +145,7 @@ func _candle_bearer_ai(to: Vector3, dist: float, delta: float) -> void:
 		c.position = start
 		c.velocity = CandleScript.lob_velocity(start, target.global_position + Vector3(0.0, 0.9, 0.0))
 		get_parent().add_child(c)
+		Sfx.play_at("sfx_candle_throw", start, -3.0)
 
 
 ## Called by the player's hitscan.
@@ -154,7 +155,10 @@ func take_hit(amount: int, at: Vector3) -> void:
 	var headshot := at.y > global_position.y + HEIGHT * 0.75
 	hp -= amount * (2 if headshot else 1)
 	_flash()
+	if hp > 0:
+		Sfx.play_at("sfx_cultist_hurt", global_position + Vector3(0, 1.6, 0), -4.0)
 	if hp <= 0:
+		Sfx.play_at("sfx_cultist_death", global_position + Vector3(0, 1.4, 0))
 		dead = true
 		died.emit(global_position, headshot)
 		queue_free()

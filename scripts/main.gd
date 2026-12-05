@@ -10,8 +10,7 @@ const CIGARETTE_EVERY_N_HEADSHOTS := 3
 
 var player: CharacterBody3D
 var level: Node3D
-var amen_label: Label
-var hud_label: Label
+var _hud := {}
 var banner: Label
 
 
@@ -32,6 +31,7 @@ func _ready() -> void:
 	level.level_exited.connect(_on_level_exited)
 	player.amen_round.connect(func(_a: Vector3, _b: Vector3) -> void: _show_banner("AMEN"))
 	_build_hud()
+	Sfx.start_music()
 	_show_banner("THE NARTHEX" if GameState.level == 1 else "THE NARTHEX  -  DEPTH %d" % GameState.level)
 
 
@@ -93,11 +93,25 @@ func _on_player_died() -> void:
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	hud_label = Label.new()
-	hud_label.position = Vector2(24.0, 18.0)
-	hud_label.add_theme_font_size_override("font_size", 26)
-	hud_label.add_theme_color_override("font_color", Color("E8E1D3"))
-	layer.add_child(hud_label)
+	# Top-left: health, coins, cigarette timer.   Top-right: ammo, Amen, depth.
+	var left := VBoxContainer.new()
+	left.position = Vector2(22.0, 14.0)
+	layer.add_child(left)
+	var row := HBoxContainer.new()
+	left.add_child(row)
+	_hud["hp"] = _stat(row, "res://assets/art/ui/ui_health.svg")
+	_hud["coins"] = _stat(row, "res://assets/art/ui/ui_coin.svg")
+	_hud["smoke"] = _stat(left, "res://assets/art/ui/ui_cigarette.svg")
+
+	var right := HBoxContainer.new()
+	right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	right.position = Vector2(-22.0, 14.0)
+	right.alignment = BoxContainer.ALIGNMENT_END
+	layer.add_child(right)
+	_hud["amen"] = _text(right, "AMEN", Color("FFC233"))
+	_hud["ammo"] = _stat(right, "res://assets/art/ui/ui_ammo.svg")
+	_hud["depth"] = _text(right, "", Color("B3121E"))
 
 	var cross := Label.new()
 	cross.text = "+"
@@ -109,6 +123,7 @@ func _build_hud() -> void:
 	cross.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	layer.add_child(cross)
+	_hud["cross"] = cross
 
 	banner = Label.new()
 	banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -117,39 +132,72 @@ func _build_hud() -> void:
 	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner.add_theme_font_size_override("font_size", 48)
 	banner.add_theme_color_override("font_color", Color("B3121E"))
+	banner.add_theme_color_override("font_outline_color", Color("0B0A0D"))
+	banner.add_theme_constant_override("outline_size", 8)
 	layer.add_child(banner)
 
 	# Touch buttons (only drawn on touchscreens). Multitouch-safe.
 	var size := get_viewport().get_visible_rect().size
-	var fire_rect := Rect2(size.x - 220.0, size.y - 220.0, 180.0, 180.0)
-	var reload_rect := Rect2(size.x - 330.0, size.y - 130.0, 90.0, 90.0)
-	_touch_button(layer, fire_rect, "fire", Color(0.7, 0.07, 0.12, 0.45))
-	_touch_button(layer, reload_rect, "reload", Color(0.9, 0.88, 0.83, 0.3))
-	player.ui_blocked_rects.assign([fire_rect, reload_rect])
+	var fire_rect := Rect2(size.x - 230.0, size.y - 230.0, 190.0, 190.0)
+	var reload_rect := Rect2(size.x - 350.0, size.y - 140.0, 100.0, 100.0)
+	var dash_rect := Rect2(size.x - 330.0, size.y - 270.0, 90.0, 90.0)
+	_touch_button(layer, fire_rect, "fire", "res://assets/art/ui/ui_fire.svg")
+	_touch_button(layer, reload_rect, "reload", "res://assets/art/ui/ui_reload.svg")
+	_touch_button(layer, dash_rect, "dash", "res://assets/art/ui/ui_dash.svg")
+	player.ui_blocked_rects.assign([fire_rect, reload_rect, dash_rect])
 	_update_hud()
 
 
-func _touch_button(layer: CanvasLayer, rect: Rect2, action: StringName, color: Color) -> void:
-	var img := Image.create_empty(int(rect.size.x), int(rect.size.y), false, Image.FORMAT_RGBA8)
-	img.fill(color)
+func _stat(parent: Control, icon_path: String) -> Label:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	var icon := TextureRect.new()
+	icon.texture = load(icon_path)
+	icon.custom_minimum_size = Vector2(34.0, 34.0)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	box.add_child(icon)
+	var l := _text(box, "", Color("E8E1D3"))
+	l.custom_minimum_size.x = 64.0
+	parent.add_child(box)
+	return l
+
+
+func _text(parent: Control, t: String, c: Color) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", 28)
+	l.add_theme_color_override("font_color", c)
+	l.add_theme_color_override("font_outline_color", Color("0B0A0D"))
+	l.add_theme_constant_override("outline_size", 6)
+	parent.add_child(l)
+	return l
+
+
+func _touch_button(layer: CanvasLayer, rect: Rect2, action: StringName, icon_path: String) -> void:
+	var tex: Texture2D = load(icon_path)
 	var b := TouchScreenButton.new()
-	b.texture_normal = ImageTexture.create_from_image(img)
+	b.texture_normal = tex
 	b.action = action
 	b.visibility_mode = TouchScreenButton.VISIBILITY_TOUCHSCREEN_ONLY
 	b.position = rect.position
+	b.scale = rect.size / tex.get_size()
 	layer.add_child(b)
 
 
 func _update_hud() -> void:
-	if hud_label == null:
+	if _hud.is_empty():
 		return
-	var ammo_text := "RELOADING" if GameState.reloading else "%d / %d" % [GameState.ammo, GameState.mag_size]
-	var text := "HP %d   COINS %d   AMMO %s   LV %d" % [GameState.health, GameState.coins, ammo_text, GameState.level]
-	if GameState.amen_ready:
-		text += "   AMEN READY"
-	if GameState.focus_time_left > 0.0:
-		text += "\nLAST SMOKE %ds" % ceili(GameState.focus_time_left)
-	hud_label.text = text
+	_hud.hp.text = str(GameState.health)
+	_hud.hp.add_theme_color_override("font_color", Color("FF2A3A") if GameState.health <= 30 else Color("E8E1D3"))
+	_hud.coins.text = str(GameState.coins)
+	_hud.ammo.text = "..." if GameState.reloading else "%d/%d" % [GameState.ammo, GameState.mag_size]
+	_hud.amen.visible = GameState.amen_ready
+	_hud.depth.text = "  LV %d" % GameState.level
+	var smoking := GameState.focus_time_left > 0.0
+	_hud.smoke.get_parent().visible = smoking
+	_hud.smoke.text = "%ds" % ceili(GameState.focus_time_left)
+	_hud.cross.add_theme_color_override("font_color", Color("FF7A1A") if smoking else Color("FF2A3A"))
 
 
 func _show_banner(text: String) -> void:

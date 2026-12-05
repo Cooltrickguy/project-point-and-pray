@@ -86,6 +86,7 @@ func _add_mesh(mesh: PrimitiveMesh, mat: Material, rot_deg: Vector3) -> MeshInst
 func _on_body_entered(body: Node3D) -> void:
 	if not body.is_in_group("player"):
 		return
+	Sfx.play(["sfx_coin_pickup", "sfx_health_pickup", "sfx_butterfly_pickup", "sfx_cigarette_pickup"][kind], -3.0)
 	match kind:
 		Kind.COIN:
 			GameState.add_coins(1)
