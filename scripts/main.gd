@@ -137,15 +137,33 @@ func _build_hud() -> void:
 	layer.add_child(banner)
 
 	# Touch buttons (only drawn on touchscreens). Multitouch-safe.
-	var size := get_viewport().get_visible_rect().size
-	var fire_rect := Rect2(size.x - 230.0, size.y - 230.0, 190.0, 190.0)
-	var reload_rect := Rect2(size.x - 350.0, size.y - 140.0, 100.0, 100.0)
-	var dash_rect := Rect2(size.x - 330.0, size.y - 270.0, 90.0, 90.0)
-	_touch_button(layer, fire_rect, "fire", "res://assets/art/ui/ui_fire.svg")
-	_touch_button(layer, reload_rect, "reload", "res://assets/art/ui/ui_reload.svg")
-	_touch_button(layer, dash_rect, "dash", "res://assets/art/ui/ui_dash.svg")
-	player.ui_blocked_rects.assign([fire_rect, reload_rect, dash_rect])
+	_buttons = [
+		_touch_button(layer, "fire", "res://assets/art/ui/ui_fire.svg"),
+		_touch_button(layer, "reload", "res://assets/art/ui/ui_reload.svg"),
+		_touch_button(layer, "dash", "res://assets/art/ui/ui_dash.svg"),
+	]
+	# Re-place them whenever the screen changes size (fullscreen, rotation,
+	# Safari's address bar hiding), so they stay pinned to the bottom-right.
+	get_viewport().size_changed.connect(_layout_touch_buttons)
+	_layout_touch_buttons()
 	_update_hud()
+
+
+var _buttons: Array[TouchScreenButton] = []
+
+
+func _layout_touch_buttons() -> void:
+	var size := get_viewport().get_visible_rect().size
+	var rects: Array[Rect2] = [
+		Rect2(size.x - 230.0, size.y - 230.0, 190.0, 190.0),  # fire
+		Rect2(size.x - 350.0, size.y - 140.0, 100.0, 100.0),  # reload
+		Rect2(size.x - 330.0, size.y - 270.0, 90.0, 90.0),    # dash
+	]
+	for i in _buttons.size():
+		var b := _buttons[i]
+		b.position = rects[i].position
+		b.scale = rects[i].size / b.texture_normal.get_size()
+	player.ui_blocked_rects.assign(rects)
 
 
 func _stat(parent: Control, icon_path: String) -> Label:
@@ -174,15 +192,13 @@ func _text(parent: Control, t: String, c: Color) -> Label:
 	return l
 
 
-func _touch_button(layer: CanvasLayer, rect: Rect2, action: StringName, icon_path: String) -> void:
-	var tex: Texture2D = load(icon_path)
+func _touch_button(layer: CanvasLayer, action: StringName, icon_path: String) -> TouchScreenButton:
 	var b := TouchScreenButton.new()
-	b.texture_normal = tex
+	b.texture_normal = load(icon_path)
 	b.action = action
 	b.visibility_mode = TouchScreenButton.VISIBILITY_TOUCHSCREEN_ONLY
-	b.position = rect.position
-	b.scale = rect.size / tex.get_size()
 	layer.add_child(b)
+	return b
 
 
 func _update_hud() -> void:
