@@ -61,6 +61,7 @@ func reset() -> void:
 
 func add_coins(amount: int) -> void:
 	coins += amount
+	save()  # never lose a picked-up coin if the app is closed mid-level
 	changed.emit()
 
 
