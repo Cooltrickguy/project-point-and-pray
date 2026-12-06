@@ -34,7 +34,7 @@ signal dashed
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var camera: Camera3D
 var arms: Node3D
-var ammo := MAG_SIZE
+var ammo := 0
 var reloading := false
 var fire_cooldown := 0.0
 var shots_fired := 0
@@ -76,7 +76,8 @@ func _ready() -> void:
 
 	arms = _build_arms()
 	camera.add_child(arms)
-	GameState.set_ammo(ammo, MAG_SIZE, false)
+	ammo = mag_size()
+	GameState.set_ammo(ammo, mag_size(), false)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -203,6 +204,11 @@ func _closest_finger(pos: Vector2) -> String:
 	return best
 
 
+# Confessional upgrades feed the Sermon's stats.
+func mag_size() -> int:
+	return GameState.gun_mag(MAG_SIZE)
+
+
 func _try_fire() -> void:
 	if reloading or fire_cooldown > 0.0:
 		return
@@ -212,8 +218,8 @@ func _try_fire() -> void:
 		return
 	ammo -= 1
 	Sfx.play("sfx_pistol_fire", -2.0)
-	fire_cooldown = FIRE_RATE
-	GameState.set_ammo(ammo, MAG_SIZE, false)
+	fire_cooldown = GameState.gun_fire_rate(FIRE_RATE)
+	GameState.set_ammo(ammo, mag_size(), false)
 	_recoil()
 
 	# Hitscan from screen centre with a little spread.
@@ -231,7 +237,7 @@ func _try_fire() -> void:
 	_tracer(arms.global_position + arms.global_basis.z * -0.3, end_point, Color("E8E1D3"))
 	if hit and hit.collider.has_method("take_hit"):
 		var first: Node3D = hit.collider
-		first.take_hit(DAMAGE, hit.position)
+		first.take_hit(GameState.gun_damage(DAMAGE), hit.position)
 		if is_amen:
 			_amen_ricochet(first, hit.position)
 	GameState.set_amen_ready((shots_fired + 1) % AMEN_EVERY == 0)
@@ -257,7 +263,7 @@ func _amen_ricochet(first: Node3D, from: Vector3) -> void:
 	if best:
 		var to := best.global_position + Vector3(0.0, 1.2, 0.0)
 		_tracer(from, to, Color("FFC233"), 0.18)
-		best.take_hit(AMEN_DAMAGE, to)
+		best.take_hit(GameState.gun_damage(AMEN_DAMAGE), to)
 		Sfx.play("sfx_amen", -2.0, 0.0)
 		amen_round.emit(from, to)
 
@@ -279,14 +285,16 @@ func _tracer(a: Vector3, b: Vector3, c: Color, life := 0.05) -> void:
 
 
 func _reload() -> void:
-	if reloading or ammo == MAG_SIZE:
+	if reloading or ammo == mag_size():
 		return
 	reloading = true
-	GameState.set_ammo(ammo, MAG_SIZE, true)
-	Sfx.play("sfx_pistol_reload", -1.0, 0.0)
+	GameState.set_ammo(ammo, mag_size(), true)
+	var spd := GameState.reload_speed()
+	Sfx.play("sfx_pistol_reload", -1.0, 0.0, spd)
 	# Keyframes line up with sfx_pistol_reload: release 0.12, mag out 0.18,
 	# mag in 0.58, slide back 0.80, slide home 0.96.
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.set_speed_scale(spd)  # Sloth upgrade: faster hands, sound pitched to match
 	# Tilt the gun to show the mag well.
 	tw.tween_property(_gun, "rotation_degrees", Vector3(18.0, 0.0, 32.0), 0.14)
 	tw.tween_property(_gun, "position", _GUN_REST + Vector3(-0.04, 0.03, 0.0), 0.14)
@@ -314,9 +322,9 @@ func _reload() -> void:
 	tw.tween_property(_gun, "position", _GUN_REST, 0.14).set_delay(0.96)
 	tw.tween_property(_off_hand, "position", _OFF_REST, 0.14).set_delay(0.96)
 	await tw.finished
-	ammo = MAG_SIZE
+	ammo = mag_size()
 	reloading = false
-	GameState.set_ammo(ammo, MAG_SIZE, false)
+	GameState.set_ammo(ammo, mag_size(), false)
 
 
 func _recoil() -> void:

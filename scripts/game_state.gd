@@ -21,9 +21,26 @@ var headshot_kills: int = 0
 var continuing: bool = false  # true while moving to the next level (keep the run)
 var amen_ready: bool = false  # next Sermon shot is an Amen Round
 
+# --- Confessional upgrades (Update 2) --------------------------------------
+# Bought with coins between levels. Coins and upgrades are saved on the device
+# and survive death, so every run makes the Pastor a little stronger.
+const SAVE_PATH := "user://save.cfg"
+const UPGRADE_MAX := 5
+const UPGRADE_COSTS := [10, 20, 35, 55, 80]
+## id -> [title, sin it absolves (flavour), what one tier does]
+const UPGRADES := {
+	"damage": ["Wrath", "Hollow-point scripture", "+20% damage"],
+	"mag": ["Gluttony", "Extended magazine", "+2 rounds"],
+	"rate": ["Haste", "Lighter trigger", "+10% fire rate"],
+	"reload": ["Sloth", "Quick hands", "+12% reload speed"],
+}
+var upgrades := {"damage": 0, "mag": 0, "rate": 0, "reload": 0}
+var best_level: int = 1
+
 
 func _ready() -> void:
 	_register_inputs()
+	load_save()
 
 
 func _process(delta: float) -> void:
@@ -32,10 +49,9 @@ func _process(delta: float) -> void:
 		changed.emit()
 
 
-## Start a fresh run (keeps nothing; persistence comes in a later week).
+## Start a fresh run. Coins and Confessional upgrades are kept (saved).
 func reset() -> void:
 	health = MAX_HEALTH
-	coins = 0
 	level = 1
 	focus_time_left = 0.0
 	headshot_kills = 0
@@ -45,6 +61,74 @@ func reset() -> void:
 
 func add_coins(amount: int) -> void:
 	coins += amount
+	changed.emit()
+
+
+# --- Upgrades ---------------------------------------------------------------
+func upgrade_cost(id: String) -> int:
+	var lv: int = upgrades[id]
+	return -1 if lv >= UPGRADE_MAX else UPGRADE_COSTS[lv]
+
+
+func can_buy(id: String) -> bool:
+	var c := upgrade_cost(id)
+	return c > 0 and coins >= c
+
+
+func buy(id: String) -> bool:
+	if not can_buy(id):
+		return false
+	coins -= upgrade_cost(id)
+	upgrades[id] += 1
+	save()
+	changed.emit()
+	return true
+
+
+func gun_damage(base: int) -> int:
+	return roundi(base * (1.0 + 0.2 * upgrades.damage))
+
+
+func gun_mag(base: int) -> int:
+	return base + 2 * upgrades.mag
+
+
+func gun_fire_rate(base: float) -> float:
+	return base / (1.0 + 0.1 * upgrades.rate)
+
+
+## Reload animation speed multiplier (1.0 = stock).
+func reload_speed() -> float:
+	return 1.0 + 0.12 * upgrades.reload
+
+
+# --- Save (offline, on device) ---------------------------------------------
+func save() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("run", "coins", coins)
+	cf.set_value("run", "best_level", best_level)
+	for id in upgrades:
+		cf.set_value("upgrades", id, upgrades[id])
+	cf.save(SAVE_PATH)
+
+
+func load_save() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(SAVE_PATH) != OK:
+		return
+	coins = cf.get_value("run", "coins", 0)
+	best_level = cf.get_value("run", "best_level", 1)
+	for id in upgrades:
+		upgrades[id] = clampi(cf.get_value("upgrades", id, 0), 0, UPGRADE_MAX)
+
+
+## Wipe progress (used by tests).
+func wipe_save() -> void:
+	coins = 0
+	best_level = 1
+	for id in upgrades:
+		upgrades[id] = 0
+	save()
 	changed.emit()
 
 

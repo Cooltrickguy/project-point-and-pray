@@ -26,11 +26,12 @@ func _ready() -> void:
 	add_child(_music)
 
 
-func play(sound: String, volume_db := 0.0, pitch_jitter := 0.06) -> void:
+func play(sound: String, volume_db := 0.0, pitch_jitter := 0.06, pitch := 1.0) -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = _streams[sound]
 	p.volume_db = volume_db
-	p.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter)
+	p.pitch_scale = pitch + randf_range(-pitch_jitter, pitch_jitter)
+	p.process_mode = Node.PROCESS_MODE_ALWAYS  # UI sounds play while paused
 	add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
