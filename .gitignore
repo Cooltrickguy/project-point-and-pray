@@ -1,0 +1,14 @@
+# Godot 4
+.godot/
+/android/
+*.translation
+export.cfg
+export_credentials.cfg
+# Builds go to Google Drive, not git
+/build/
+*.ipa
+*.pck
+*.wasm
+# OS
+.DS_Store
+Thumbs.db
