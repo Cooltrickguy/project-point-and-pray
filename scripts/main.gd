@@ -5,6 +5,7 @@ extends Node3D
 const Level := preload("res://scripts/level_narthex.gd")
 const Pickup := preload("res://scripts/pickup.gd")
 const PlayerScript := preload("res://scripts/player.gd")
+const Confessional := preload("res://scripts/confessional.gd")
 
 const CIGARETTE_EVERY_N_HEADSHOTS := 3
 
@@ -72,10 +73,23 @@ func on_enemy_died(at: Vector3, headshot: bool) -> void:
 
 func _on_level_exited() -> void:
 	# Keep coins and health, go one level deeper (harder cultists).
+	var cleansed := GameState.level
 	GameState.level += 1
+	GameState.best_level = maxi(GameState.best_level, GameState.level)
+	GameState.save()
 	GameState.continuing = true
 	_show_banner("DEEPER")
-	get_tree().create_timer(1.2).timeout.connect(get_tree().reload_current_scene)
+	await get_tree().create_timer(1.0).timeout
+	await open_confessional("DEPTH %d CLEANSED" % cleansed)
+	get_tree().reload_current_scene()
+
+
+## Shows the Confessional upgrade shop and waits until the player rises.
+func open_confessional(title: String) -> void:
+	var c := Confessional.new()
+	c.header = title
+	add_child(c)
+	await c.closed
 
 
 func _drop(kind: int, at: Vector3) -> void:
@@ -87,7 +101,10 @@ func _drop(kind: int, at: Vector3) -> void:
 
 func _on_player_died() -> void:
 	_show_banner("YOU WERE CONSUMED")
-	get_tree().create_timer(2.0).timeout.connect(get_tree().reload_current_scene)
+	GameState.save()  # coins survive death
+	await get_tree().create_timer(1.6).timeout
+	await open_confessional("YOU WERE CONSUMED")
+	get_tree().reload_current_scene()
 
 
 func _build_hud() -> void:

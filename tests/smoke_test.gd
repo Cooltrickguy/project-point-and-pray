@@ -36,6 +36,7 @@ func _process(delta: float) -> bool:
 		return false
 	match _step:
 		0:
+			_gs().wipe_save()
 			_check(_gs().health == 100, "health starts at 100")
 			_check(_gs().ammo == 8, "pistol starts with 8 rounds")
 			_check(_enemies().is_empty(), "no cultists before entering a room")
@@ -102,6 +103,26 @@ func _process(delta: float) -> bool:
 		10:
 			_check(_gs().level == 2, "walking into the cross starts level 2 (level=%d)" % _gs().level)
 			_check(_gs().coins >= int(get_meta("coins")), "coins carry over to level 2")
+			# Update 2: the Confessional opens between levels and pauses the game.
+			var conf: Array = _main.get_children().filter(func(n): return n.get_script() != null and n.get_script().resource_path.ends_with("confessional.gd"))
+			_check(conf.size() == 1, "Confessional opens after the exit")
+			_check(paused, "game is paused in the Confessional")
+			_gs().coins = 100
+			_check(_gs().buy("mag") and _gs().buy("mag") and _gs().buy("damage"), "can buy upgrades with coins")
+			_check(_gs().coins == 60, "upgrades cost 10, 20 (got %d coins left)" % _gs().coins)
+			_gs().coins = 0
+			_check(not _gs().buy("rate"), "cannot buy without coins")
+			var cf := ConfigFile.new()
+			_check(cf.load("user://save.cfg") == OK and cf.get_value("upgrades", "mag") == 2, "upgrades saved to the device")
+			_check(_gs().gun_damage(25) == 30, "Wrath I gives +20%% damage (got %d)" % _gs().gun_damage(25))
+			if conf.size() == 1:
+				conf[0]._close()
+			_next(1.0)
+		11:
+			_check(not paused, "rising from the Confessional unpauses")
+			var m: Node = current_scene
+			_check(m != _main and m.player != null and m.player.ammo == 12, "level 2 Sermon has the Gluttony mag (12 rounds)")
+			_gs().wipe_save()
 			_finish()
 	return false
 
