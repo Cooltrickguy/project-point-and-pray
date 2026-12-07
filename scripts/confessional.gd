@@ -11,6 +11,7 @@ const RED := Color("B3121E")
 const GOLD := Color("FFC233")
 const ABYSS := Color("0B0A0D")
 const WOOD := Color("2A1712")
+const Reliquary := preload("res://scripts/reliquary.gd")
 const ICONS := {
 	"damage": "res://assets/art/ui/upg_wrath.svg",
 	"mag": "res://assets/art/ui/upg_gluttony.svg",
@@ -78,11 +79,18 @@ func _build() -> void:
 	for id in GameState.UPGRADES:
 		grid.add_child(_card(id))
 
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	col.add_child(row)
+	var relic := _button("RELIQUARY", GOLD, ABYSS)
+	relic.custom_minimum_size = Vector2(240.0, 72.0)
+	relic.pressed.connect(open_reliquary)
+	row.add_child(relic)
 	var rise := _button("RISE", RED, BONE)
-	rise.custom_minimum_size = Vector2(260.0, 72.0)
-	rise.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	rise.custom_minimum_size = Vector2(240.0, 72.0)
 	rise.pressed.connect(_close)
-	col.add_child(rise)
+	row.add_child(rise)
 
 
 func _card(id: String) -> Control:
@@ -151,6 +159,13 @@ func _buy(id: String) -> void:
 		var tw := p.create_tween()
 		p.modulate = Color(2.0, 2.0, 2.0)
 		tw.tween_property(p, "modulate", Color.WHITE, 0.35)
+
+
+## Update 3: the skin crate screen sits on top of the booth.
+func open_reliquary() -> Node:
+	var r := Reliquary.new()
+	add_child(r)
+	return r
 
 
 func _close() -> void:

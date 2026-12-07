@@ -37,6 +37,35 @@ const UPGRADES := {
 var upgrades := {"damage": 0, "mag": 0, "rate": 0, "reload": 0}
 var best_level: int = 1
 
+# --- Reliquary skin crates (Update 3) -------------------------------------
+# Cosmetic only: skins never change damage, mag, fire rate or reload.
+# Bought with coins (the only currency). Odds are shown on the crate screen.
+signal skin_changed
+const CRATE_COST := 25
+const DUPE_REFUND := 10  # a duplicate relic is melted back into coins
+## rarity -> [label, odds %, colour]
+const RARITIES := {
+	"common": ["Common", 60, Color("BFB6A6")],
+	"rare": ["Rare", 28, Color("3D8BFF")],
+	"holy": ["Holy", 10, Color("FFC233")],
+	"miraculous": ["Miraculous", 2, Color("FF2E4D")],
+}
+## id -> {name, rarity, slide, frame, grip, metal, glow}
+const SKINS := {
+	"sermon": {"name": "Sermon (Stock)", "rarity": "common", "slide": Color("26262C"), "frame": Color("15151A"), "grip": Color("3A1E16"), "metal": 0.8, "glow": Color.BLACK},
+	"pew_oak": {"name": "Pew Oak", "rarity": "common", "slide": Color("2B2B30"), "frame": Color("1A1A1E"), "grip": Color("6B3F22"), "metal": 0.8, "glow": Color.BLACK},
+	"ash_wednesday": {"name": "Ash Wednesday", "rarity": "common", "slide": Color("6E6A66"), "frame": Color("3B3936"), "grip": Color("2A2826"), "metal": 0.3, "glow": Color.BLACK},
+	"tarnished": {"name": "Tarnished Chalice", "rarity": "common", "slide": Color("5A4A2E"), "frame": Color("2E2618"), "grip": Color("1E140E"), "metal": 0.9, "glow": Color.BLACK},
+	"vestment": {"name": "Vestment Violet", "rarity": "rare", "slide": Color("4B1F6E"), "frame": Color("1F0F2E"), "grip": Color("D9D2C4"), "metal": 0.6, "glow": Color.BLACK},
+	"bone_ivory": {"name": "Ossuary Ivory", "rarity": "rare", "slide": Color("E8E1D3"), "frame": Color("8F8676"), "grip": Color("3A1E16"), "metal": 0.2, "glow": Color.BLACK},
+	"stained_glass": {"name": "Stained Glass", "rarity": "rare", "slide": Color("1F5FBF"), "frame": Color("7A0F1A"), "grip": Color("1E6B3A"), "metal": 0.4, "glow": Color("1F3F7F")},
+	"martyr": {"name": "Martyr's Blood", "rarity": "holy", "slide": Color("8A0E19"), "frame": Color("3D050B"), "grip": Color("0B0A0D"), "metal": 0.7, "glow": Color("5C0A12")},
+	"gilded": {"name": "Gilded Psalm", "rarity": "holy", "slide": Color("D4A021"), "frame": Color("7A5A10"), "grip": Color("E8E1D3"), "metal": 1.0, "glow": Color("3A2A05")},
+	"hellfire": {"name": "Hellfire Homily", "rarity": "miraculous", "slide": Color("FF5A1A"), "frame": Color("1A0505"), "grip": Color("0B0A0D"), "metal": 0.5, "glow": Color("FF3A00")},
+}
+var owned_skins: Array = ["sermon"]
+var equipped_skin := "sermon"
+
 
 func _ready() -> void:
 	_register_inputs()
@@ -86,6 +115,49 @@ func buy(id: String) -> bool:
 	return true
 
 
+# --- Reliquary ------------------------------------------------------------
+## Rolls a rarity by the published odds, then a skin of that rarity.
+## roll is 0..99 (pass one in tests); -1 means random.
+func roll_skin(roll := -1) -> String:
+	var r := roll if roll >= 0 else randi() % 100
+	var rarity := "common"
+	var acc := 0
+	for k in RARITIES:
+		acc += RARITIES[k][1]
+		if r < acc:
+			rarity = k
+			break
+	var pool := SKINS.keys().filter(func(id): return SKINS[id].rarity == rarity)
+	return pool[randi() % pool.size()]
+
+
+## Spends CRATE_COST coins and opens a crate. Returns {skin, new} or {} if
+## the player can't afford it. Duplicates refund DUPE_REFUND coins.
+func open_crate(roll := -1) -> Dictionary:
+	if coins < CRATE_COST:
+		return {}
+	coins -= CRATE_COST
+	var id := roll_skin(roll)
+	var is_new := not owned_skins.has(id)
+	if is_new:
+		owned_skins.append(id)
+	else:
+		coins += DUPE_REFUND
+	save()
+	changed.emit()
+	return {"skin": id, "new": is_new}
+
+
+func equip_skin(id: String) -> bool:
+	if not owned_skins.has(id):
+		return false
+	equipped_skin = id
+	save()
+	skin_changed.emit()
+	changed.emit()
+	return true
+
+
 func gun_damage(base: int) -> int:
 	return roundi(base * (1.0 + 0.2 * upgrades.damage))
 
@@ -110,6 +182,8 @@ func save() -> void:
 	cf.set_value("run", "best_level", best_level)
 	for id in upgrades:
 		cf.set_value("upgrades", id, upgrades[id])
+	cf.set_value("reliquary", "owned", owned_skins)
+	cf.set_value("reliquary", "equipped", equipped_skin)
 	cf.save(SAVE_PATH)
 
 
@@ -121,6 +195,12 @@ func load_save() -> void:
 	best_level = cf.get_value("run", "best_level", 1)
 	for id in upgrades:
 		upgrades[id] = clampi(cf.get_value("upgrades", id, 0), 0, UPGRADE_MAX)
+	owned_skins = ["sermon"]
+	for id in cf.get_value("reliquary", "owned", []):
+		if SKINS.has(id) and not owned_skins.has(id):
+			owned_skins.append(id)
+	var eq: String = cf.get_value("reliquary", "equipped", "sermon")
+	equipped_skin = eq if owned_skins.has(eq) else "sermon"
 
 
 ## Wipe progress (used by tests).
@@ -129,7 +209,10 @@ func wipe_save() -> void:
 	best_level = 1
 	for id in upgrades:
 		upgrades[id] = 0
+	owned_skins = ["sermon"]
+	equipped_skin = "sermon"
 	save()
+	skin_changed.emit()
 	changed.emit()
 
 

@@ -76,6 +76,8 @@ func _ready() -> void:
 
 	arms = _build_arms()
 	camera.add_child(arms)
+	apply_skin()
+	GameState.skin_changed.connect(apply_skin)
 	ammo = mag_size()
 	GameState.set_ammo(ammo, mag_size(), false)
 
@@ -371,6 +373,7 @@ var _off_hand: Node3D
 var _flash: MeshInstance3D
 var _flash_light: OmniLight3D
 var _bob_t := 0.0
+var _skin_mats := {}
 var _sway := Vector2.ZERO
 
 
@@ -384,6 +387,7 @@ func _build_arms() -> Node3D:
 	var steel := _mat(Color("26262C"), 0.35, 0.8)
 	var steel_dark := _mat(Color("15151A"), 0.5, 0.6)
 	var grip := _mat(Color("3A1E16"), 0.8)
+	_skin_mats = {"slide": steel, "frame": steel_dark, "grip": grip}
 
 	_gun = Node3D.new()
 	root.add_child(_gun)
@@ -437,6 +441,19 @@ func _build_arms() -> Node3D:
 	_part(_off_hand, Vector3(0.092, 0.092, 0.05), Vector3(-0.025, -0.045, 0.06), cuff, Vector3(28, -22, 0))
 	_part(_off_hand, Vector3(0.08, 0.07, 0.09), Vector3(0.0, 0.0, 0.0), skin, Vector3(0, -18, -20))
 	return root
+
+
+## Reliquary (Update 3): paint the Sermon in the equipped skin. Cosmetic only.
+func apply_skin() -> void:
+	var sk: Dictionary = GameState.SKINS.get(GameState.equipped_skin, GameState.SKINS.sermon)
+	for part in ["slide", "frame", "grip"]:
+		var m: StandardMaterial3D = _skin_mats[part]
+		m.albedo_color = sk[part]
+		if part != "grip":
+			m.metallic = sk.metal
+		m.emission_enabled = sk.glow != Color.BLACK and part == "slide"
+		m.emission = sk.glow
+		m.emission_energy_multiplier = 1.5
 
 
 func _flash_texture() -> Texture2D:

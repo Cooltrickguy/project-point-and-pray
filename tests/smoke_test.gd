@@ -115,13 +115,43 @@ func _process(delta: float) -> bool:
 			var cf := ConfigFile.new()
 			_check(cf.load("user://save.cfg") == OK and cf.get_value("upgrades", "mag") == 2, "upgrades saved to the device")
 			_check(_gs().gun_damage(25) == 30, "Wrath I gives +20%% damage (got %d)" % _gs().gun_damage(25))
+			# Update 3: Reliquary skin crates (cosmetic, coins only, odds shown).
+			var odds := 0
+			for k in _gs().RARITIES:
+				odds += _gs().RARITIES[k][1]
+			_check(odds == 100, "crate odds add up to 100%% (got %d)" % odds)
+			_check(_gs().open_crate().is_empty(), "cannot open a crate without coins")
+			_gs().coins = 50
+			var r1: Dictionary = _gs().open_crate(99)
+			_check(_gs().SKINS[r1.skin].rarity == "miraculous" and r1.new, "roll 99 gives a new Miraculous relic")
+			_check(_gs().coins == 25, "a crate costs 25 coins (left %d)" % _gs().coins)
+			var r2: Dictionary = _gs().open_crate(99)
+			_check(not r2.new and _gs().coins == 10, "a duplicate refunds 10 coins (have %d)" % _gs().coins)
+			_check(_gs().equip_skin(r1.skin), "can equip an owned relic")
+			_check(not _gs().equip_skin("gilded"), "cannot equip an unowned relic")
+			_check(_gs().gun_damage(25) == 30, "skins are cosmetic: damage unchanged")
+			var cf2 := ConfigFile.new()
+			cf2.load("user://save.cfg")
+			_check(cf2.get_value("reliquary", "equipped") == "hellfire", "equipped relic saved to the device")
+			var rel: Node = conf[0].open_reliquary() if conf.size() == 1 else null
+			set_meta("rel", rel)
+			_next(0.5)
+		11:
+			var rel: Node = get_meta("rel")
+			_check(rel != null and rel.is_inside_tree(), "Reliquary opens from the Confessional")
+			if rel:
+				rel._close()
+			var conf: Array = _main.get_children().filter(func(n): return n.get_script() != null and n.get_script().resource_path.ends_with("confessional.gd"))
+			_check(paused, "closing the Reliquary keeps the booth paused")
 			if conf.size() == 1:
 				conf[0]._close()
 			_next(1.0)
-		11:
+		12:
 			_check(not paused, "rising from the Confessional unpauses")
 			var m: Node = current_scene
 			_check(m != _main and m.player != null and m.player.ammo == 12, "level 2 Sermon has the Gluttony mag (12 rounds)")
+			var mats: Dictionary = m.player._skin_mats
+			_check(mats.slide.albedo_color == _gs().SKINS.hellfire.slide, "level 2 Sermon wears the equipped Hellfire skin")
 			_gs().wipe_save()
 			_finish()
 	return false
